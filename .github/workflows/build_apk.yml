@@ -1,187 +1,143 @@
-name: Build Bawsala APK v3.4 Signed
+name: Build Bawsala APK v3.5
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
-  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.27.4'
           channel: 'stable'
-          cache: true
 
-      - name: Extract bawsala-app-v3.4 zip
+      - name: Unpack Bawsala v3.5
         run: |
-          ZIP_FILE=$(ls -t bawsala-app-v3.4*.zip 2>/dev/null | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: bawsala-app-v3.4*.zip not found!"
-            exit 1
-          fi
-          echo "Using $ZIP_FILE"
-          rm -rf app
-          mkdir -p app
-          unzip -q -o "$ZIP_FILE" -d app
+          rm -rf app_src
+          mkdir -p app_src
+          ZIP_FILE=$(ls bawsala-app-v3.5*.zip | head -n 1)
+          echo "Using: $ZIP_FILE"
+          unzip -q "$ZIP_FILE" -d app_src
 
-      - name: Scaffold Android, Permissions, Firebase & Release Signing
-        working-directory: app
+      - name: Create Android project wrapper
+        run: |
+          flutter create --org com.bawsala.egypt --project-name bawsala_app --platforms android build_proj
+          rm -rf build_proj/lib build_proj/assets build_proj/pubspec.yaml
+          cp -r app_src/lib build_proj/lib
+          cp -r app_src/assets build_proj/assets
+          cp app_src/pubspec.yaml build_proj/pubspec.yaml
+          cp google-services.json build_proj/android/app/google-services.json
+
+      - name: Configure Gradle, Permissions & Signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          flutter create . --platforms=android --org=com.bawsala.egypt --project-name=bawsala_app
-          find lib -name "*.dart" -exec sed -i 's/CardTheme(/CardThemeData(/g' {} +
-          sed -i 's/android:label="[^"]*"/android:label="بوصلة"/g' android/app/src/main/AndroidManifest.xml
+          cd build_proj
 
-          # Add GPS permissions for live Nearby sorting
-          sed -i 's|<application|<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <application|' android/app/src/main/AndroidManifest.xml
+          # Decode permanent Release Keystore & print SHA-1 for Firebase Google Sign-In
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/bawsala-release.jks
+          echo "===== COPY THIS SHA-1 TO FIREBASE CONSOLE ====="
+          keytool -list -v -keystore android/app/bawsala-release.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" | grep -E "SHA1:|SHA256:" || true
+          echo "==============================================="
 
-          cp google-services.json android/app/google-services.json
-
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/bawsala-release.jks
-          cat << EOF > android/key.properties
+          cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
           storeFile=bawsala-release.jks
           EOF
 
-          python3 - << 'EOF'
-          import os, re
+          # Add Google Services plugin cleanly
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
 
-          for p, line in [
-              ("android/settings.gradle.kts", '    id("com.google.gms.google-services") version "4.4.2" apply false\n'),
-              ("android/settings.gradle", '    id "com.google.gms.google-services" version "4.4.2" apply false\n'),
-          ]:
-              if os.path.exists(p):
-                  txt = open(p).read()
-                  if "google-services" not in txt:
-                      txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1' + line, txt, count=1)
-                      open(p, "w").write(txt)
+          s_path = Path("android/settings.gradle.kts")
+          if s_path.exists():
+              s = s_path.read_text()
+              if "com.google.gms.google-services" not in s:
+                  s = s.replace(
+                      'id("org.jetbrains.kotlin.android")',
+                      'id("com.google.gms.google-services") version "4.4.2" apply false\n    id("org.jetbrains.kotlin.android")',
+                      1,
+                  )
+              s_path.write_text(s)
 
-          kts = "android/app/build.gradle.kts"
-          if os.path.exists(kts):
-              txt = open(kts).read()
-              if "google-services" not in txt:
-                  txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1    id("com.google.gms.google-services")\n', txt, count=1)
-              txt = re.sub(r'applicationId\s*=\s*"com\.bawsala\.egypt\.bawsala_app"', 'applicationId = "com.bawsala.egypt"', txt)
-              txt = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', txt)
-              if "key.properties" not in txt:
-                  imports = "import java.util.Properties\nimport java.io.FileInputStream\n\n"
-                  txt = imports + txt
-                  loader = """val keystoreProperties = Properties()
+          g_path = Path("android/app/build.gradle.kts")
+          g = g_path.read_text()
+          if "com.google.gms.google-services" not in g:
+              g = g.replace(
+                  'id("dev.flutter.flutter-gradle-plugin")',
+                  'id("dev.flutter.flutter-gradle-plugin")\n    id("com.google.gms.google-services")',
+                  1,
+              )
+          # ONLY change applicationId (keep namespace so MainActivity resolves!)
+          g = g.replace('applicationId = "com.bawsala.egypt.bawsala_app"', 'applicationId = "com.bawsala.egypt"')
+          g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
+          g = re.sub(r'minSdkVersion\s*=\s*flutter\.minSdkVersion', 'minSdkVersion = 23', g)
+          if "java.util.Properties" not in g:
+              g = 'import java.util.Properties\nimport java.io.FileInputStream\n\n' + g
+          if "keyProperties" not in g:
+              signing_block = '''
+          val keystoreProperties = Properties()
           val keystorePropertiesFile = rootProject.file("key.properties")
           if (keystorePropertiesFile.exists()) {
               keystoreProperties.load(FileInputStream(keystorePropertiesFile))
           }
+          '''
+              g = g.replace("android {", signing_block + "\nandroid {", 1)
+              g = g.replace(
+                  'signingConfig = signingConfigs.getByName("debug")',
+                  '''signingConfig = if (keystorePropertiesFile.exists()) {
+                          signingConfigs.create("release") {
+                              keyAlias = keystoreProperties["keyAlias"] as String
+                              keyPassword = keystoreProperties["keyPassword"] as String
+                              storeFile = file(keystoreProperties["storeFile"] as String)
+                              storePassword = keystoreProperties["storePassword"] as String
+                          }
+                      } else {
+                          signingConfigs.getByName("debug")
+                      }''',
+                  1,
+              )
+          g_path.write_text(g)
 
-          """
-                  txt = txt.replace("android {", loader + "android {", 1)
-                  signing_block = """
-              signingConfigs {
-                  create("release") {
-                      keyAlias = keystoreProperties.getProperty("keyAlias")
-                      keyPassword = keystoreProperties.getProperty("keyPassword")
-                      storeFile = file(keystoreProperties.getProperty("storeFile"))
-                      storePassword = keystoreProperties.getProperty("storePassword")
-                  }
-              }
-          """
-                  txt = txt.replace("    buildTypes {", signing_block + "\n    buildTypes {", 1)
-                  txt = re.sub(
-                      r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
-                      'signingConfig = signingConfigs.getByName("release")',
-                      txt,
-                  )
-              open(kts, "w").write(txt)
-          EOF
+          # Add GPS + Push Notification permissions
+          m_path = Path("android/app/src/main/AndroidManifest.xml")
+          m = m_path.read_text()
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+          ]
+          inject = "\n    ".join([p for p in perms if p.split('"')[1] not in m])
+          if inject:
+              m = m.replace("<application", inject + "\n    <application", 1)
+          m_path.write_text(m)
+          PY
 
-      - name: Generate launcher icons & native splash screen
-        working-directory: app
+      - name: Build Release APK
         run: |
-          python3 -m pip install --quiet pillow
-          python3 - << 'EOF'
-          import os
-          from PIL import Image
-
-          img = Image.open("assets/images/bawsala_logo.png").convert("RGBA")
-          sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
-          for folder, sz in sizes.items():
-              out_dir = os.path.join("android/app/src/main/res", folder)
-              os.makedirs(out_dir, exist_ok=True)
-              img.resize((sz, sz), Image.LANCZOS).save(os.path.join(out_dir, "ic_launcher.png"))
-
-          os.makedirs("android/app/src/main/res/drawable", exist_ok=True)
-          img.resize((360, 360), Image.LANCZOS).save("android/app/src/main/res/drawable/launch_image.png")
-          EOF
-
-          mkdir -p android/app/src/main/res/drawable-night android/app/src/main/res/values android/app/src/main/res/values-night
-
-          cat << 'XML' > android/app/src/main/res/drawable/launch_background.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-              <item><color android:color="#F4F2EC"/></item>
-              <item><bitmap android:gravity="center" android:src="@drawable/launch_image"/></item>
-          </layer-list>
-          XML
-
-          cat << 'XML' > android/app/src/main/res/drawable-night/launch_background.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-              <item><color android:color="#11161D"/></item>
-              <item><bitmap android:gravity="center" android:src="@drawable/launch_image"/></item>
-          </layer-list>
-          XML
-
-          cat << 'XML' > android/app/src/main/res/values/styles.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
-                  <item name="android:windowBackground">@drawable/launch_background</item>
-              </style>
-              <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-                  <item name="android:windowBackground">?android:colorBackground</item>
-              </style>
-          </resources>
-          XML
-
-          cat << 'XML' > android/app/src/main/res/values-night/styles.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
-                  <item name="android:windowBackground">@drawable/launch_background</item>
-              </style>
-              <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
-                  <item name="android:windowBackground">?android:colorBackground</item>
-              </style>
-          </resources>
-          XML
-
-      - name: Get dependencies & build signed hardened release APK
-        working-directory: app
-        run: |
+          cd build_proj
           flutter pub get
-          flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform android-arm64,android-arm
+          flutter build apk --release
 
-      - name: Upload Release APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Bawsala-Release-APK
-          path: app/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
+          name: bawsala-v3.5-apk
+          path: build_proj/build/app/outputs/flutter-apk/app-release.apk
