@@ -1,58 +1,61 @@
-name: Build Bawsala Release APK
+name: Build Bawsala APK v3
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Unzip latest Bawsala Flutter project
-        run: |
-          ZIP=$(ls -1 bawsala-app-v2*.zip 2>/dev/null | head -n 1)
-          if [ -z "$ZIP" ]; then ZIP=$(ls -1 bawsala-app-flutter*.zip | head -n 1); fi
-          echo "Using $ZIP"
-          unzip -o "$ZIP" -d app_src
-          rm -rf app_src/.github
-          cp -r app_src/* .
-
-      - uses: actions/setup-java@v4
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
 
-      - name: Create Android project scaffold
+      - name: Extract bawsala-app-v3 zip
         run: |
-          if [ ! -f "android/gradlew" ]; then
-            flutter create --org app.bawsala --project-name bawsala_app --platforms=android .
+          ZIP_FILE=$(ls -t bawsala-app-v3*.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: bawsala-app-v3*.zip not found in repo root!"
+            exit 1
           fi
+          echo "Using $ZIP_FILE"
+          rm -rf app
+          mkdir -p app
+          unzip -q -o "$ZIP_FILE" -d app
 
-      - name: Set Bawsala app name, icon & HTTPS security
+      - name: Scaffold Android project & fix compatibility
+        working-directory: app
         run: |
-          M="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$M" ]; then
-            sed -i 's/android:label="[^"]*"/android:label="بوصلة"/g' "$M"
-            if ! grep -q "usesCleartextTraffic" "$M"; then
-              sed -i 's/<application/<application android:usesCleartextTraffic="false"/g' "$M"
-            fi
-            if ! grep -q "android.permission.INTERNET" "$M"; then
-              sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/g' "$M"
-            fi
-          fi
+          flutter create . --platforms=android --org=com.bawsala.egypt --project-name=bawsala_app
+          find lib -name "*.dart" -exec sed -i 's/CardTheme(/CardThemeData(/g' {} +
+          sed -i 's/android:label="[^"]*"/android:label="بوصلة"/g' android/app/src/main/AndroidManifest.xml
+
+      - name: Generate launcher icons & native splash screen
+        working-directory: app
+        run: |
           python3 -m pip install --quiet pillow
-          python3 - << 'PYEOF'
-          from PIL import Image
+          python3 - << 'EOF'
           import os
-          src = Image.open("assets/images/bawsala_logo.png").convert("RGBA")
+          from PIL import Image
+
+          logo_path = "assets/images/bawsala_logo.png"
+          img = Image.open(logo_path).convert("RGBA")
+
+          # 1. Launcher icons in 5 mipmap sizes
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
@@ -63,22 +66,81 @@ jobs:
           for folder, sz in sizes.items():
               out_dir = os.path.join("android/app/src/main/res", folder)
               os.makedirs(out_dir, exist_ok=True)
-              src.resize((sz, sz), Image.LANCZOS).save(os.path.join(out_dir, "ic_launcher.png"))
-          print("Icons generated successfully")
-          PYEOF
+              resized = img.resize((sz, sz), Image.LANCZOS)
+              resized.save(os.path.join(out_dir, "ic_launcher.png"))
 
-      - name: Build hardened Release APK
+          # 2. Centered logo for native splash screen
+          os.makedirs("android/app/src/main/res/drawable", exist_ok=True)
+          splash_logo = img.resize((360, 360), Image.LANCZOS)
+          splash_logo.save("android/app/src/main/res/drawable/launch_image.png")
+          print("Icons and splash logo generated.")
+          EOF
+
+          mkdir -p android/app/src/main/res/drawable-night
+          mkdir -p android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/values-night
+
+          cat << 'XML' > android/app/src/main/res/drawable/launch_background.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <color android:color="#F4F2EC"/>
+              </item>
+              <item>
+                  <bitmap
+                      android:gravity="center"
+                      android:src="@drawable/launch_image"/>
+              </item>
+          </layer-list>
+          XML
+
+          cat << 'XML' > android/app/src/main/res/drawable-night/launch_background.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <color android:color="#11161D"/>
+              </item>
+              <item>
+                  <bitmap
+                      android:gravity="center"
+                      android:src="@drawable/launch_image"/>
+              </item>
+          </layer-list>
+          XML
+
+          cat << 'XML' > android/app/src/main/res/values/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+                  <item name="android:windowBackground">@drawable/launch_background</item>
+              </style>
+              <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+                  <item name="android:windowBackground">?android:colorBackground</item>
+              </style>
+          </resources>
+          XML
+
+          cat << 'XML' > android/app/src/main/res/values-night/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+                  <item name="android:windowBackground">@drawable/launch_background</item>
+              </style>
+              <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+                  <item name="android:windowBackground">?android:colorBackground</item>
+              </style>
+          </resources>
+          XML
+
+      - name: Get dependencies & build hardened release APK
+        working-directory: app
         run: |
-          sed -i 's/CardTheme(/CardThemeData(/g' lib/theme/bawsala_theme.dart
           flutter pub get
-          flutter build apk --release \
-            --obfuscate \
-            --split-debug-info=build/symbols \
-            --target-platform android-arm64,android-arm
+          flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform android-arm64,android-arm
 
-      - name: Upload APK Artifact
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: Bawsala-Release-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 30
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
