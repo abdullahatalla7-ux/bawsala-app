@@ -1,4 +1,4 @@
-name: Build Bawsala APK v3.8
+name: Build Bawsala APK v3.9
 
 on:
   workflow_dispatch:
