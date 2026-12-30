@@ -1,4 +1,4 @@
-name: Build Bawsala APK v3.2 Signed
+name: Build Bawsala APK v3.4 Signed
 
 on:
   push:
@@ -25,11 +25,11 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Extract bawsala-app-v3.2 zip
+      - name: Extract bawsala-app-v3.4 zip
         run: |
-          ZIP_FILE=$(ls -t bawsala-app-v3.2*.zip 2>/dev/null | head -n 1)
+          ZIP_FILE=$(ls -t bawsala-app-v3.4*.zip 2>/dev/null | head -n 1)
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: bawsala-app-v3.2*.zip not found!"
+            echo "ERROR: bawsala-app-v3.4*.zip not found!"
             exit 1
           fi
           echo "Using $ZIP_FILE"
@@ -37,7 +37,7 @@ jobs:
           mkdir -p app
           unzip -q -o "$ZIP_FILE" -d app
 
-      - name: Scaffold Android, Firebase & Release Signing
+      - name: Scaffold Android, Permissions, Firebase & Release Signing
         working-directory: app
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -49,9 +49,11 @@ jobs:
           find lib -name "*.dart" -exec sed -i 's/CardTheme(/CardThemeData(/g' {} +
           sed -i 's/android:label="[^"]*"/android:label="بوصلة"/g' android/app/src/main/AndroidManifest.xml
 
+          # Add GPS permissions for live Nearby sorting
+          sed -i 's|<application|<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <application|' android/app/src/main/AndroidManifest.xml
+
           cp google-services.json android/app/google-services.json
 
-          # Decode permanent Release Keystore from GitHub Secrets
           printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/bawsala-release.jks
           cat << EOF > android/key.properties
           storePassword=$KEYSTORE_PASSWORD
@@ -73,7 +75,6 @@ jobs:
                       txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1' + line, txt, count=1)
                       open(p, "w").write(txt)
 
-          # Kotlin DSL (Flutter 3.50+)
           kts = "android/app/build.gradle.kts"
           if os.path.exists(kts):
               txt = open(kts).read()
@@ -82,18 +83,16 @@ jobs:
               txt = re.sub(r'applicationId\s*=\s*"com\.bawsala\.egypt\.bawsala_app"', 'applicationId = "com.bawsala.egypt"', txt)
               txt = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', txt)
               if "key.properties" not in txt:
-                  imports = """import java.util.Properties
-          import java.io.FileInputStream
-          """
-                  txt = imports + "\n" + txt
-                  loader = """
-          val keystoreProperties = Properties()
+                  imports = "import java.util.Properties\nimport java.io.FileInputStream\n\n"
+                  txt = imports + txt
+                  loader = """val keystoreProperties = Properties()
           val keystorePropertiesFile = rootProject.file("key.properties")
           if (keystorePropertiesFile.exists()) {
               keystoreProperties.load(FileInputStream(keystorePropertiesFile))
           }
+
           """
-                  txt = txt.replace("android {", loader + "\nandroid {", 1)
+                  txt = txt.replace("android {", loader + "android {", 1)
                   signing_block = """
               signingConfigs {
                   create("release") {
@@ -111,18 +110,6 @@ jobs:
                       txt,
                   )
               open(kts, "w").write(txt)
-              print("Patched", kts)
-
-          # Groovy fallback
-          gr = "android/app/build.gradle"
-          if os.path.exists(gr):
-              txt = open(gr).read()
-              if "google-services" not in txt:
-                  txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1    id "com.google.gms.google-services"\n', txt, count=1)
-              txt = re.sub(r'applicationId\s+"com\.bawsala\.egypt\.bawsala_app"', 'applicationId "com.bawsala.egypt"', txt)
-              txt = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', txt)
-              open(gr, "w").write(txt)
-              print("Patched", gr)
           EOF
 
       - name: Generate launcher icons & native splash screen
