@@ -36,7 +36,7 @@ jobs:
           cp -r app_src/lib build_proj/lib
           cp -r app_src/assets build_proj/assets
           cp app_src/pubspec.yaml build_proj/pubspec.yaml
-          cp google-services.json build_proj/android/app/google-services.json
+          cp app_src/google-services.json build_proj/android/app/google-services.json
 
       - name: Configure Gradle, Permissions & Signing
         env:
