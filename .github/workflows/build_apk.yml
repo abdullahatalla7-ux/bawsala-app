@@ -1,4 +1,4 @@
-name: Build Bawsala APK v3
+name: Build Bawsala APK v3.1 Firebase
 
 on:
   push:
@@ -25,11 +25,11 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Extract bawsala-app-v3 zip
+      - name: Extract bawsala-app-v3.1-firebase zip
         run: |
-          ZIP_FILE=$(ls -t bawsala-app-v3*.zip 2>/dev/null | head -n 1)
+          ZIP_FILE=$(ls -t bawsala-app-v3.1*.zip 2>/dev/null | head -n 1)
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: bawsala-app-v3*.zip not found in repo root!"
+            echo "ERROR: bawsala-app-v3.1*.zip not found!"
             exit 1
           fi
           echo "Using $ZIP_FILE"
@@ -37,12 +37,42 @@ jobs:
           mkdir -p app
           unzip -q -o "$ZIP_FILE" -d app
 
-      - name: Scaffold Android project & fix compatibility
+      - name: Scaffold Android & configure Firebase
         working-directory: app
         run: |
           flutter create . --platforms=android --org=com.bawsala.egypt --project-name=bawsala_app
           find lib -name "*.dart" -exec sed -i 's/CardTheme(/CardThemeData(/g' {} +
           sed -i 's/android:label="[^"]*"/android:label="بوصلة"/g' android/app/src/main/AndroidManifest.xml
+
+          cp google-services.json android/app/google-services.json
+
+          python3 - << 'EOF'
+          import os, re
+
+          for p, line in [
+              ("android/settings.gradle.kts", '    id("com.google.gms.google-services") version "4.4.2" apply false\n'),
+              ("android/settings.gradle", '    id "com.google.gms.google-services" version "4.4.2" apply false\n'),
+          ]:
+              if os.path.exists(p):
+                  txt = open(p).read()
+                  if "google-services" not in txt:
+                      txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1' + line, txt, count=1)
+                      open(p, "w").write(txt)
+                  print("Patched", p)
+
+          for p, line in [
+              ("android/app/build.gradle.kts", '    id("com.google.gms.google-services")\n'),
+              ("android/app/build.gradle", '    id "com.google.gms.google-services"\n'),
+          ]:
+              if os.path.exists(p):
+                  txt = open(p).read()
+                  if "google-services" not in txt:
+                      txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1' + line, txt, count=1)
+                  txt = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', txt)
+                  txt = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', txt)
+                  open(p, "w").write(txt)
+                  print("Patched", p)
+          EOF
 
       - name: Generate launcher icons & native splash screen
         working-directory: app
@@ -52,59 +82,32 @@ jobs:
           import os
           from PIL import Image
 
-          logo_path = "assets/images/bawsala_logo.png"
-          img = Image.open(logo_path).convert("RGBA")
-
-          # 1. Launcher icons in 5 mipmap sizes
-          sizes = {
-              "mipmap-mdpi": 48,
-              "mipmap-hdpi": 72,
-              "mipmap-xhdpi": 96,
-              "mipmap-xxhdpi": 144,
-              "mipmap-xxxhdpi": 192,
-          }
+          img = Image.open("assets/images/bawsala_logo.png").convert("RGBA")
+          sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
           for folder, sz in sizes.items():
               out_dir = os.path.join("android/app/src/main/res", folder)
               os.makedirs(out_dir, exist_ok=True)
-              resized = img.resize((sz, sz), Image.LANCZOS)
-              resized.save(os.path.join(out_dir, "ic_launcher.png"))
+              img.resize((sz, sz), Image.LANCZOS).save(os.path.join(out_dir, "ic_launcher.png"))
 
-          # 2. Centered logo for native splash screen
           os.makedirs("android/app/src/main/res/drawable", exist_ok=True)
-          splash_logo = img.resize((360, 360), Image.LANCZOS)
-          splash_logo.save("android/app/src/main/res/drawable/launch_image.png")
-          print("Icons and splash logo generated.")
+          img.resize((360, 360), Image.LANCZOS).save("android/app/src/main/res/drawable/launch_image.png")
           EOF
 
-          mkdir -p android/app/src/main/res/drawable-night
-          mkdir -p android/app/src/main/res/values
-          mkdir -p android/app/src/main/res/values-night
+          mkdir -p android/app/src/main/res/drawable-night android/app/src/main/res/values android/app/src/main/res/values-night
 
           cat << 'XML' > android/app/src/main/res/drawable/launch_background.xml
           <?xml version="1.0" encoding="utf-8"?>
           <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-              <item>
-                  <color android:color="#F4F2EC"/>
-              </item>
-              <item>
-                  <bitmap
-                      android:gravity="center"
-                      android:src="@drawable/launch_image"/>
-              </item>
+              <item><color android:color="#F4F2EC"/></item>
+              <item><bitmap android:gravity="center" android:src="@drawable/launch_image"/></item>
           </layer-list>
           XML
 
           cat << 'XML' > android/app/src/main/res/drawable-night/launch_background.xml
           <?xml version="1.0" encoding="utf-8"?>
           <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-              <item>
-                  <color android:color="#11161D"/>
-              </item>
-              <item>
-                  <bitmap
-                      android:gravity="center"
-                      android:src="@drawable/launch_image"/>
-              </item>
+              <item><color android:color="#11161D"/></item>
+              <item><bitmap android:gravity="center" android:src="@drawable/launch_image"/></item>
           </layer-list>
           XML
 
