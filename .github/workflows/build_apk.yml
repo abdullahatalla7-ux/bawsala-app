@@ -1,4 +1,4 @@
-name: Build Bawsala APK v3.1 Firebase
+name: Build Bawsala APK v3.2 Signed
 
 on:
   push:
@@ -25,11 +25,11 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Extract bawsala-app-v3.1-fix zip
+      - name: Extract bawsala-app-v3.2 zip
         run: |
-          ZIP_FILE=$(ls -t bawsala-app-v3.1*.zip 2>/dev/null | head -n 1)
+          ZIP_FILE=$(ls -t bawsala-app-v3.2*.zip 2>/dev/null | head -n 1)
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: bawsala-app-v3.1*.zip not found!"
+            echo "ERROR: bawsala-app-v3.2*.zip not found!"
             exit 1
           fi
           echo "Using $ZIP_FILE"
@@ -37,14 +37,28 @@ jobs:
           mkdir -p app
           unzip -q -o "$ZIP_FILE" -d app
 
-      - name: Scaffold Android & configure Firebase
+      - name: Scaffold Android, Firebase & Release Signing
         working-directory: app
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           flutter create . --platforms=android --org=com.bawsala.egypt --project-name=bawsala_app
           find lib -name "*.dart" -exec sed -i 's/CardTheme(/CardThemeData(/g' {} +
           sed -i 's/android:label="[^"]*"/android:label="بوصلة"/g' android/app/src/main/AndroidManifest.xml
 
           cp google-services.json android/app/google-services.json
+
+          # Decode permanent Release Keystore from GitHub Secrets
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/bawsala-release.jks
+          cat << EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=bawsala-release.jks
+          EOF
 
           python3 - << 'EOF'
           import os, re
@@ -58,23 +72,57 @@ jobs:
                   if "google-services" not in txt:
                       txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1' + line, txt, count=1)
                       open(p, "w").write(txt)
-                  print("Patched", p)
 
-          for p, line in [
-              ("android/app/build.gradle.kts", '    id("com.google.gms.google-services")\n'),
-              ("android/app/build.gradle", '    id "com.google.gms.google-services"\n'),
-          ]:
-              if os.path.exists(p):
-                  txt = open(p).read()
-                  if "google-services" not in txt:
-                      txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1' + line, txt, count=1)
-                  # ONLY change applicationId, NEVER namespace (so MainActivity stays found!)
-                  txt = re.sub(r'applicationId\s*=\s*"com\.bawsala\.egypt\.bawsala_app"', 'applicationId = "com.bawsala.egypt"', txt)
-                  txt = re.sub(r'applicationId\s+"com\.bawsala\.egypt\.bawsala_app"', 'applicationId "com.bawsala.egypt"', txt)
-                  txt = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', txt)
-                  txt = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', txt)
-                  open(p, "w").write(txt)
-                  print("Patched", p)
+          # Kotlin DSL (Flutter 3.50+)
+          kts = "android/app/build.gradle.kts"
+          if os.path.exists(kts):
+              txt = open(kts).read()
+              if "google-services" not in txt:
+                  txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1    id("com.google.gms.google-services")\n', txt, count=1)
+              txt = re.sub(r'applicationId\s*=\s*"com\.bawsala\.egypt\.bawsala_app"', 'applicationId = "com.bawsala.egypt"', txt)
+              txt = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', txt)
+              if "key.properties" not in txt:
+                  imports = """import java.util.Properties
+          import java.io.FileInputStream
+          """
+                  txt = imports + "\n" + txt
+                  loader = """
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+          }
+          """
+                  txt = txt.replace("android {", loader + "\nandroid {", 1)
+                  signing_block = """
+              signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties.getProperty("keyAlias")
+                      keyPassword = keystoreProperties.getProperty("keyPassword")
+                      storeFile = file(keystoreProperties.getProperty("storeFile"))
+                      storePassword = keystoreProperties.getProperty("storePassword")
+                  }
+              }
+          """
+                  txt = txt.replace("    buildTypes {", signing_block + "\n    buildTypes {", 1)
+                  txt = re.sub(
+                      r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                      'signingConfig = signingConfigs.getByName("release")',
+                      txt,
+                  )
+              open(kts, "w").write(txt)
+              print("Patched", kts)
+
+          # Groovy fallback
+          gr = "android/app/build.gradle"
+          if os.path.exists(gr):
+              txt = open(gr).read()
+              if "google-services" not in txt:
+                  txt = re.sub(r'(plugins\s*\{\s*\n)', r'\1    id "com.google.gms.google-services"\n', txt, count=1)
+              txt = re.sub(r'applicationId\s+"com\.bawsala\.egypt\.bawsala_app"', 'applicationId "com.bawsala.egypt"', txt)
+              txt = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', txt)
+              open(gr, "w").write(txt)
+              print("Patched", gr)
           EOF
 
       - name: Generate launcher icons & native splash screen
@@ -138,7 +186,7 @@ jobs:
           </resources>
           XML
 
-      - name: Get dependencies & build hardened release APK
+      - name: Get dependencies & build signed hardened release APK
         working-directory: app
         run: |
           flutter pub get
