@@ -46,6 +46,7 @@ jobs:
 
       - name: Build hardened Release APK
         run: |
+          sed -i 's/CardTheme(/CardThemeData(/g' lib/theme/bawsala_theme.dart
           flutter pub get
           flutter build apk --release \
             --obfuscate \
