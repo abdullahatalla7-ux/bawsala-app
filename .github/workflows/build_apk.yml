@@ -1,0 +1,60 @@
+name: Build Bawsala Release APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip Bawsala Flutter project
+        run: |
+          ZIP=$(ls bawsala-app-flutter*.zip | head -n 1)
+          unzip -o "$ZIP" -d app_src
+          rm -rf app_src/.github
+          cp -r app_src/* .
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Create Android project scaffold
+        run: |
+          if [ ! -f "android/gradlew" ]; then
+            flutter create --org app.bawsala --project-name bawsala_app --platforms=android .
+          fi
+
+      - name: Harden AndroidManifest (HTTPS only)
+        run: |
+          M="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$M" ] && ! grep -q "usesCleartextTraffic" "$M"; then
+            sed -i 's/<application/<application android:usesCleartextTraffic="false"/g' "$M"
+          fi
+          if [ -f "$M" ] && ! grep -q "android.permission.INTERNET" "$M"; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/g' "$M"
+          fi
+
+      - name: Build hardened Release APK
+        run: |
+          flutter pub get
+          flutter build apk --release \
+            --obfuscate \
+            --split-debug-info=build/symbols \
+            --target-platform android-arm64,android-armeabi-v7a
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bawsala-Release-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
