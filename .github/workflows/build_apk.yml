@@ -1,4 +1,4 @@
-name: Build Bawsala APK v3.7
+name: Build Bawsala APK v3.8
 
 on:
   workflow_dispatch:
@@ -21,11 +21,11 @@ jobs:
           flutter-version: '3.27.4'
           channel: 'stable'
 
-      - name: Unpack Bawsala v3.7
+      - name: Unpack Bawsala v3.8
         run: |
           rm -rf app_src
           mkdir -p app_src
-          ZIP_FILE=$(ls bawsala-app-v3.7*.zip | head -n 1)
+          ZIP_FILE=$(ls bawsala-app-v3.8*.zip | head -n 1)
           echo "Using: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d app_src
 
@@ -204,5 +204,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bawsala-v3.7-apk
+          name: bawsala-v3.8-apk
           path: build_proj/build/app/outputs/flutter-apk/app-release.apk
