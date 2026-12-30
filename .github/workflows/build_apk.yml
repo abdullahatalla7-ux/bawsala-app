@@ -46,12 +46,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cd build_proj
-
-          # Decode permanent Release Keystore & print SHA-1 for Firebase Google Sign-In
           echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/bawsala-release.jks
-          echo "===== COPY THIS SHA-1 TO FIREBASE CONSOLE ====="
-          keytool -list -v -keystore android/app/bawsala-release.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" | grep -E "SHA1:|SHA256:" || true
-          echo "==============================================="
 
           cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
@@ -60,48 +55,60 @@ jobs:
           storeFile=bawsala-release.jks
           EOF
 
-          # Add Google Services plugin cleanly
           python3 - << 'PY'
           from pathlib import Path
           import re
 
-          s_path = Path("android/settings.gradle.kts")
-          if s_path.exists():
-              s = s_path.read_text()
+          # Settings Gradle (Groovy or Kotlin)
+          s_kts = Path("android/settings.gradle.kts")
+          s_grv = Path("android/settings.gradle")
+          if s_kts.exists():
+              s = s_kts.read_text()
               if "com.google.gms.google-services" not in s:
                   s = s.replace(
                       'id("org.jetbrains.kotlin.android")',
                       'id("com.google.gms.google-services") version "4.4.2" apply false\n    id("org.jetbrains.kotlin.android")',
                       1,
                   )
-              s_path.write_text(s)
+              s_kts.write_text(s)
+          elif s_grv.exists():
+              s = s_grv.read_text()
+              if "com.google.gms.google-services" not in s:
+                  s = re.sub(
+                      r'(id\s+["\']org\.jetbrains\.kotlin\.android["\'])',
+                      r'id "com.google.gms.google-services" version "4.4.2" apply false\n    \1',
+                      s,
+                      count=1,
+                  )
+              s_grv.write_text(s)
 
-          g_path = Path("android/app/build.gradle.kts")
-          g = g_path.read_text()
-          if "com.google.gms.google-services" not in g:
-              g = g.replace(
-                  'id("dev.flutter.flutter-gradle-plugin")',
-                  'id("dev.flutter.flutter-gradle-plugin")\n    id("com.google.gms.google-services")',
-                  1,
-              )
-          # ONLY change applicationId (keep namespace so MainActivity resolves!)
-          g = g.replace('applicationId = "com.bawsala.egypt.bawsala_app"', 'applicationId = "com.bawsala.egypt"')
-          g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
-          g = re.sub(r'minSdkVersion\s*=\s*flutter\.minSdkVersion', 'minSdkVersion = 23', g)
-          if "java.util.Properties" not in g:
-              g = 'import java.util.Properties\nimport java.io.FileInputStream\n\n' + g
-          if "keyProperties" not in g:
-              signing_block = '''
+          # App Gradle (Groovy or Kotlin)
+          g_kts = Path("android/app/build.gradle.kts")
+          g_grv = Path("android/app/build.gradle")
+          if g_kts.exists():
+              g = g_kts.read_text()
+              if "com.google.gms.google-services" not in g:
+                  g = g.replace(
+                      'id("dev.flutter.flutter-gradle-plugin")',
+                      'id("dev.flutter.flutter-gradle-plugin")\n    id("com.google.gms.google-services")',
+                      1,
+                  )
+              g = g.replace('applicationId = "com.bawsala.egypt.bawsala_app"', 'applicationId = "com.bawsala.egypt"')
+              g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
+              if "java.util.Properties" not in g:
+                  g = 'import java.util.Properties\nimport java.io.FileInputStream\n\n' + g
+              if "keystoreProperties" not in g:
+                  signing_block = '''
           val keystoreProperties = Properties()
           val keystorePropertiesFile = rootProject.file("key.properties")
           if (keystorePropertiesFile.exists()) {
               keystoreProperties.load(FileInputStream(keystorePropertiesFile))
           }
           '''
-              g = g.replace("android {", signing_block + "\nandroid {", 1)
-              g = g.replace(
-                  'signingConfig = signingConfigs.getByName("debug")',
-                  '''signingConfig = if (keystorePropertiesFile.exists()) {
+                  g = g.replace("android {", signing_block + "\nandroid {", 1)
+                  g = g.replace(
+                      'signingConfig = signingConfigs.getByName("debug")',
+                      '''signingConfig = if (keystorePropertiesFile.exists()) {
                           signingConfigs.create("release") {
                               keyAlias = keystoreProperties["keyAlias"] as String
                               keyPassword = keystoreProperties["keyPassword"] as String
@@ -111,11 +118,51 @@ jobs:
                       } else {
                           signingConfigs.getByName("debug")
                       }''',
-                  1,
+                      1,
+                  )
+              g_kts.write_text(g)
+          elif g_grv.exists():
+              g = g_grv.read_text()
+              if "com.google.gms.google-services" not in g:
+                  g = re.sub(
+                      r'(id\s+["\']dev\.flutter\.flutter-gradle-plugin["\'])',
+                      r'\1\n    id "com.google.gms.google-services"',
+                      g,
+                      count=1,
+                  )
+              g = re.sub(
+                  r'(applicationId\s*=?\s*["\'])com\.bawsala\.egypt\.bawsala_app(["\'])',
+                  r'\1com.bawsala.egypt\2',
+                  g,
               )
-          g_path.write_text(g)
+              g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
+              g = re.sub(r'minSdkVersion\s*=?\s*flutter\.minSdkVersion', 'minSdkVersion 23', g)
+              if "keystoreProperties" not in g:
+                  header = '''def keystoreProperties = new Properties()
+          def keystorePropertiesFile = rootProject.file('key.properties')
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+          }
+          '''
+                  g = header + "\n" + g
+                  signing_cfg = '''    signingConfigs {
+                  release {
+                      keyAlias keystoreProperties['keyAlias']
+                      keyPassword keystoreProperties['keyPassword']
+                      storeFile file(keystoreProperties['storeFile'])
+                      storePassword keystoreProperties['storePassword']
+                  }
+              }
+              buildTypes {'''
+                  g = g.replace("buildTypes {", signing_cfg, 1)
+                  g = re.sub(
+                      r'signingConfig\s*=?\s*signingConfigs\.debug',
+                      'signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug',
+                      g,
+                  )
+              g_grv.write_text(g)
 
-          # Add GPS + Push Notification permissions
+          # Permissions
           m_path = Path("android/app/src/main/AndroidManifest.xml")
           m = m_path.read_text()
           perms = [
