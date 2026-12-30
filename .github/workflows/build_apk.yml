@@ -144,7 +144,7 @@ jobs:
               keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
           }
           '''
-                  g = header + "\n" + g
+                  g = g.replace("android {", header + "\nandroid {", 1)
                   signing_cfg = '''    signingConfigs {
                   release {
                       keyAlias keystoreProperties['keyAlias']
