@@ -11,9 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip Bawsala Flutter project
+      - name: Unzip latest Bawsala Flutter project
         run: |
-          ZIP=$(ls bawsala-app-flutter*.zip | head -n 1)
+          ZIP=$(ls -1 bawsala-app-v2*.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP" ]; then ZIP=$(ls -1 bawsala-app-flutter*.zip | head -n 1); fi
+          echo "Using $ZIP"
           unzip -o "$ZIP" -d app_src
           rm -rf app_src/.github
           cp -r app_src/* .
@@ -34,15 +36,36 @@ jobs:
             flutter create --org app.bawsala --project-name bawsala_app --platforms=android .
           fi
 
-      - name: Harden AndroidManifest (HTTPS only)
+      - name: Set Bawsala app name, icon & HTTPS security
         run: |
           M="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$M" ] && ! grep -q "usesCleartextTraffic" "$M"; then
-            sed -i 's/<application/<application android:usesCleartextTraffic="false"/g' "$M"
+          if [ -f "$M" ]; then
+            sed -i 's/android:label="[^"]*"/android:label="بوصلة"/g' "$M"
+            if ! grep -q "usesCleartextTraffic" "$M"; then
+              sed -i 's/<application/<application android:usesCleartextTraffic="false"/g' "$M"
+            fi
+            if ! grep -q "android.permission.INTERNET" "$M"; then
+              sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/g' "$M"
+            fi
           fi
-          if [ -f "$M" ] && ! grep -q "android.permission.INTERNET" "$M"; then
-            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/g' "$M"
-          fi
+          python3 -m pip install --quiet pillow
+          python3 - << 'PYEOF'
+          from PIL import Image
+          import os
+          src = Image.open("assets/images/bawsala_logo.png").convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, sz in sizes.items():
+              out_dir = os.path.join("android/app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+              src.resize((sz, sz), Image.LANCZOS).save(os.path.join(out_dir, "ic_launcher.png"))
+          print("Icons generated successfully")
+          PYEOF
 
       - name: Build hardened Release APK
         run: |
