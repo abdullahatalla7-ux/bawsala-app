@@ -1,0 +1,30 @@
+name: Auto Check Official Portals
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check official portals
+        run: |
+          python3 - << 'PY'
+          import urllib.request, json, datetime
+          urls = {
+              "tansik": "https://tansik.digital.gov.eg",
+              "mohesr": "https://mohesr.gov.eg/",
+          }
+          report = {"checked_at": datetime.datetime.utcnow().isoformat() + "Z", "status": {}}
+          for k, u in urls.items():
+              try:
+                  req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(req, timeout=12) as r:
+                      report["status"][k] = r.status
+              except Exception as e:
+                  report["status"][k] = str(e)[:80]
+          print(json.dumps(report, indent=2))
+          PY
