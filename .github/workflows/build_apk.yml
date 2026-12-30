@@ -1,4 +1,4 @@
-name: Build Bawsala APK v3.5
+name: Build Bawsala APK v3.6
 
 on:
   workflow_dispatch:
@@ -21,11 +21,11 @@ jobs:
           flutter-version: '3.27.4'
           channel: 'stable'
 
-      - name: Unpack Bawsala v3.5
+      - name: Unpack Bawsala v3.6
         run: |
           rm -rf app_src
           mkdir -p app_src
-          ZIP_FILE=$(ls bawsala-app-v3.5*.zip | head -n 1)
+          ZIP_FILE=$(ls bawsala-app-v3.6*.zip | head -n 1)
           echo "Using: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d app_src
 
@@ -38,16 +38,53 @@ jobs:
           cp app_src/pubspec.yaml build_proj/pubspec.yaml
           cp app_src/google-services.json build_proj/android/app/google-services.json
 
-      - name: Configure Gradle, Permissions & Signing
+      - name: Restore Bawsala Icon, App Name, Gradle & Signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          python3 -m pip install --quiet pillow
           cd build_proj
-          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/bawsala-release.jks
 
+          # Restore Bawsala launcher icon in ALL Android mipmap folders
+          python3 - << 'PY'
+          from PIL import Image
+          from pathlib import Path
+          import re
+
+          logo = Image.open("assets/images/bawsala_logo.png").convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, sz in sizes.items():
+              out_dir = Path("android/app/src/main/res") / folder
+              out_dir.mkdir(parents=True, exist_ok=True)
+              logo.resize((sz, sz), Image.LANCZOS).save(out_dir / "ic_launcher.png")
+
+          # Set app name to بوصلة + add permissions
+          m_path = Path("android/app/src/main/AndroidManifest.xml")
+          m = m_path.read_text(encoding="utf-8")
+          m = re.sub(r'android:label="[^"]*"', 'android:label="بوصلة"', m, count=1)
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+          ]
+          inject = "\n    ".join([p for p in perms if p.split('"')[1] not in m])
+          if inject:
+              m = m.replace("<application", inject + "\n    <application", 1)
+          m_path.write_text(m, encoding="utf-8")
+          PY
+
+          # Decode permanent Release Keystore
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/bawsala-release.jks
           cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
@@ -59,7 +96,6 @@ jobs:
           from pathlib import Path
           import re
 
-          # Settings Gradle (Groovy or Kotlin)
           s_kts = Path("android/settings.gradle.kts")
           s_grv = Path("android/settings.gradle")
           if s_kts.exists():
@@ -82,7 +118,6 @@ jobs:
                   )
               s_grv.write_text(s)
 
-          # App Gradle (Groovy or Kotlin)
           g_kts = Path("android/app/build.gradle.kts")
           g_grv = Path("android/app/build.gradle")
           if g_kts.exists():
@@ -161,20 +196,6 @@ jobs:
                       g,
                   )
               g_grv.write_text(g)
-
-          # Permissions
-          m_path = Path("android/app/src/main/AndroidManifest.xml")
-          m = m_path.read_text()
-          perms = [
-              '<uses-permission android:name="android.permission.INTERNET"/>',
-              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
-              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
-              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
-          ]
-          inject = "\n    ".join([p for p in perms if p.split('"')[1] not in m])
-          if inject:
-              m = m.replace("<application", inject + "\n    <application", 1)
-          m_path.write_text(m)
           PY
 
       - name: Build Release APK
@@ -186,5 +207,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bawsala-v3.5-apk
+          name: bawsala-v3.6-apk
           path: build_proj/build/app/outputs/flutter-apk/app-release.apk
