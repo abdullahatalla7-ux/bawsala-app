@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "768983241302",
+    "project_id": "bawsala-bca6e",
+    "storage_bucket": "bawsala-bca6e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:768983241302:android:d55b2a1e36dbf59b4661f7",
+        "android_client_info": {
+          "package_name": "com.bawsala.egypt"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "768983241302-f52b7jvq61144v8f2dl494pd4b174vht.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bawsala.egypt",
+            "certificate_hash": "e5508b225b82c4ba00c8f0ba927fd7fc9a74cbcc"
+          }
+        },
+        {
+          "client_id": "768983241302-mjm5m3at5q1ikm02oi32e112je976aae.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bawsala.egypt",
+            "certificate_hash": "7e751499123bc95b94ea9fece94e326982508cca"
+          }
+        },
+        {
+          "client_id": "768983241302-fqu686et0c12c1auo54jumfdal6rdaur.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBUTkPp0ftxe85NUAdYSyagOPPc2dHQUg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "768983241302-fqu686et0c12c1auo54jumfdal6rdaur.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
