@@ -38,11 +38,20 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Ensure Android project scaffold exists
+      - name: Ensure Android project scaffold exists (com.bawsala.egypt)
         run: |
           if [ ! -f "android/gradlew" ]; then
-            flutter create --org app.bawsala --project-name bawsala_app --platforms=android .
+            flutter create --org com.bawsala --project-name egypt --platforms=android .
           fi
+
+      - name: Enforce applicationId com.bawsala.egypt
+        run: |
+          for F in android/app/build.gradle.kts android/app/build.gradle; do
+            if [ -f "$F" ]; then
+              sed -i 's/applicationId\s*=\s*"[^"]*"/applicationId = "com.bawsala.egypt"/g' "$F"
+              sed -i 's/applicationId "[^"]*"/applicationId "com.bawsala.egypt"/g' "$F"
+            fi
+          done
 
       - name: Copy google-services.json if present
         run: |
@@ -122,6 +131,10 @@ jobs:
             --obfuscate \
             --split-debug-info=build/symbols \
             --target-platform android-arm64,android-arm
+
+      - name: Print APK SHA-1 fingerprint (for Firebase Google Sign-In)
+        run: |
+          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk | grep -E "SHA1|SHA256" || true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
