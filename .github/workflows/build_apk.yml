@@ -66,6 +66,7 @@ jobs:
       - name: Generate Android launcher icon from assets/images/bawsala_logo.png
         working-directory: build_src
         run: |
+          python3 -m pip install --break-system-packages --quiet pillow || python3 -m pip install --quiet pillow
           python3 - << 'PY'
           from PIL import Image
           import os
