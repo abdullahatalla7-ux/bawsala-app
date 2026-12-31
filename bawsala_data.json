@@ -1,5 +1,5 @@
 {
-  "version": "3.6",
+  "version": "3.7",
   "updated_at": "2026-12-31",
   "universities": [
     {
@@ -407,7 +407,8 @@
       "feesShortAr": "مجانية رمزياً (تعليم حكومي)",
       "feesShortEn": "Nominal public tuition",
       "feesDetailAr": "تعليم حكومي مجاني برسوم قيد رمزية منخفضة. البرامج الخاصة/الدولية بمصروفات منفصلة يُعلَن عنها بموقع الجامعة.",
-      "feesDetailEn": "State-funded free education with nominal registration fees. Special/credit-hour programs charge separate tuition on the official site."
+      "feesDetailEn": "State-funded free education with nominal registration fees. Special/credit-hour programs charge separate tuition on the official site.",
+      "totalFaculties": 21
     },
     {
       "id": "bsu",
@@ -882,7 +883,8 @@
       "feesShortAr": "مجانية رمزياً (تعليم حكومي)",
       "feesShortEn": "Nominal public tuition",
       "feesDetailAr": "تعليم حكومي مجاني برسوم قيد رمزية منخفضة. البرامج الخاصة/الدولية بمصروفات منفصلة يُعلَن عنها بموقع الجامعة.",
-      "feesDetailEn": "State-funded free education with nominal registration fees. Special/credit-hour programs charge separate tuition on the official site."
+      "feesDetailEn": "State-funded free education with nominal registration fees. Special/credit-hour programs charge separate tuition on the official site.",
+      "totalFaculties": 11
     },
     {
       "id": "luxor",
@@ -983,7 +985,8 @@
       "feesShortAr": "مجانية رمزياً (تعليم حكومي)",
       "feesShortEn": "Nominal public tuition",
       "feesDetailAr": "تعليم حكومي مجاني برسوم قيد رمزية منخفضة. البرامج الخاصة/الدولية بمصروفات منفصلة يُعلَن عنها بموقع الجامعة.",
-      "feesDetailEn": "State-funded free education with nominal registration fees. Special/credit-hour programs charge separate tuition on the official site."
+      "feesDetailEn": "State-funded free education with nominal registration fees. Special/credit-hour programs charge separate tuition on the official site.",
+      "totalFaculties": 92
     },
     {
       "id": "batu",
@@ -4163,7 +4166,8 @@
       "feesShortAr": "17.8–53.8 ألف ج.م/سنة (حسب الفرع)",
       "feesShortEn": "17.8k–53.8k EGP/yr (by branch)",
       "feesDetailAr": "علوم إدارية عربي: 17,855–25,855 ج.م (حسب الفرع) • إنجليزي: 40,855 ج.م • اللغات والترجمة (القاهرة): 35,855 ج.م • الحاسبات والمعلومات (القاهرة): 53,855 ج.م — راجع الموقع الرسمي.",
-      "feesDetailEn": "Management AR 17,855–25,855 • EN 40,855 • Languages (Cairo) 35,855 • CS (Cairo) 53,855 EGP/yr. Verify on official site."
+      "feesDetailEn": "Management AR 17,855–25,855 • EN 40,855 • Languages (Cairo) 35,855 • CS (Cairo) 53,855 EGP/yr. Verify on official site.",
+      "totalFaculties": 3
     }
   ],
   "azhar_groups": [
