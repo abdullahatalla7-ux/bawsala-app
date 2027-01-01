@@ -1,6 +1,9 @@
 {
-  "enabled": false,
-  "textAr": "تم تحديث دليل الجامعات والمعاهد لإصدار بوصلة v3.",
-  "textEn": "University & institutes directory updated for Bawsala v3.",
-  "link": "https://bawsala-egypt.vercel.app"
+  "enabled": true,
+  "titleAr": "أهلاً بيك في مسار v5.3",
+  "titleEn": "Welcome to Masar v5.3",
+  "bodyAr": "تم تحديث بيانات 135 جامعة وكليات الأزهر (95 كلية ومعهد) وإصلاح شاشات الدعم والموقع.",
+  "bodyEn": "Updated 135 universities, 95 Al-Azhar faculties & institutes, and improved support & GPS.",
+  "type": "info",
+  "version": "5.3.0"
 }
