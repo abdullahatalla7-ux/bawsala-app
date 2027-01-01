@@ -12,6 +12,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Preserve root google-services.json
+        run: |
+          if [ -f "google-services.json" ]; then
+            cp -f google-services.json /tmp/root_google-services.json
+          fi
+
       - name: Extract latest Bawsala/Masar zip
         run: |
           ZIP=$(ls -v bawsala-app-v*.zip 2>/dev/null | tail -n 1 || true)
@@ -24,6 +30,9 @@ jobs:
               cp -rf extracted_app/* .
             fi
             rm -rf extracted_app
+          fi
+          if [ -f "/tmp/root_google-services.json" ]; then
+            cp -f /tmp/root_google-services.json google-services.json
           fi
 
       - name: Set up Java 17
@@ -53,7 +62,7 @@ jobs:
             fi
           done
 
-      - name: Copy google-services.json if present
+      - name: Copy google-services.json to android/app
         run: |
           if [ -f "google-services.json" ]; then
             mkdir -p android/app
@@ -101,6 +110,78 @@ jobs:
               print("Logo not found, skipping icon generation.")
           EOF
 
+      - name: Configure existing release keystore from GitHub Secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/app/masar.jks
+            cat > android/key.properties << EOF
+          storePassword=$STORE_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=masar.jks
+          EOF
+            if [ -f "android/app/build.gradle.kts" ] && ! grep -q "masar-release-signing" android/app/build.gradle.kts; then
+              cat >> android/app/build.gradle.kts << 'EOF'
+
+          // masar-release-signing
+          val masarKeyPropsFile = rootProject.file("key.properties")
+          if (masarKeyPropsFile.exists()) {
+              val masarKeyProps = java.util.Properties()
+              masarKeyPropsFile.inputStream().use { masarKeyProps.load(it) }
+              android {
+                  signingConfigs {
+                      create("masarRelease") {
+                          keyAlias = masarKeyProps.getProperty("keyAlias")
+                          keyPassword = masarKeyProps.getProperty("keyPassword")
+                          storeFile = file(masarKeyProps.getProperty("storeFile"))
+                          storePassword = masarKeyProps.getProperty("storePassword")
+                      }
+                  }
+                  buildTypes {
+                      getByName("release") {
+                          signingConfig = signingConfigs.getByName("masarRelease")
+                      }
+                  }
+              }
+          }
+          EOF
+            elif [ -f "android/app/build.gradle" ] && ! grep -q "masar-release-signing" android/app/build.gradle; then
+              cat >> android/app/build.gradle << 'EOF'
+
+          // masar-release-signing
+          def masarKeyPropsFile = rootProject.file('key.properties')
+          if (masarKeyPropsFile.exists()) {
+              def masarKeyProps = new Properties()
+              masarKeyPropsFile.withInputStream { masarKeyProps.load(it) }
+              android {
+                  signingConfigs {
+                      masarRelease {
+                          keyAlias masarKeyProps['keyAlias']
+                          keyPassword masarKeyProps['keyPassword']
+                          storeFile file(masarKeyProps['storeFile'])
+                          storePassword masarKeyProps['storePassword']
+                      }
+                  }
+                  buildTypes {
+                      release {
+                          signingConfig signingConfigs.masarRelease
+                      }
+                  }
+              }
+          }
+          EOF
+            fi
+            echo "Existing release keystore configured!"
+          else
+            echo "ERROR: Keystore secrets missing!"
+            exit 1
+          fi
+
       - name: Get Flutter dependencies
         run: flutter pub get
 
@@ -121,7 +202,7 @@ jobs:
             fi
           elif [ -f "android/app/build.gradle" ]; then
             if ! grep -q "checkReleaseBuilds" android/app/build.gradle; then
-              printf '\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n' >> android/app/build.gradle
+              printf '\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError = false\n    }\n}\n' >> android/app/build.gradle
             fi
           fi
 
@@ -137,9 +218,6 @@ jobs:
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -iE "SHA-1|SHA-256" || true
-          fi
-          if [ -f "$HOME/.android/debug.keystore" ]; then
-            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -iE "SHA1:|SHA256:" || true
           fi
 
       - name: Upload APK Artifact
